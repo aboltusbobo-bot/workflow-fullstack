@@ -6,7 +6,13 @@ const route = useRoute()
 const auth = useAuthStore()
 const id = Number(route.params.id)
 
-const { data, refresh } = await useFetch<{ request: RequestItem }>(`/api/requests/${id}`)
+const { data, refresh, error: fetchError } = await useFetch<{ request: RequestItem }>(`/api/requests/${id}`)
+
+// заявки нет или нет доступа → настоящий HTTP 404 со страницей ошибки
+if (fetchError.value?.statusCode === 404) {
+  throw createError({ statusCode: 404, statusMessage: 'Заявка не найдена', fatal: true })
+}
+
 const request = computed(() => data.value?.request ?? null)
 
 const commentsData = await useFetch<{ comments: CommentItem[] }>(`/api/requests/${id}/comments`)
@@ -107,9 +113,11 @@ async function submitComment() {
   }
 }
 
+// Даты форматируем в UTC: сервер и клиент могут быть в разных часовых поясах,
+// локальное форматирование давало hydration mismatch (fix: единый UTC на обеих сторонах)
 function formatDate(iso: string) {
   const d = new Date(iso)
-  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
 }
 
 const statusClasses: Record<string, string> = {
@@ -123,7 +131,7 @@ const statusClasses: Record<string, string> = {
 
 <template>
   <section>
-    <NuxtLink to="/" class="inline-flex items-center gap-1 text-sm text-indigo-600 hover:text-indigo-500">
+    <NuxtLink to="/app" class="inline-flex items-center gap-1 text-sm text-indigo-600 hover:text-indigo-500">
       ← Назад к списку
     </NuxtLink>
 

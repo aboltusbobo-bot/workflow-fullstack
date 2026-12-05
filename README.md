@@ -104,6 +104,16 @@ npm run dev
 | Администратор | admin@wf.local | admin123 |
 | Агент (деактивирован) | inactive@wf.local | agent123 |
 
+## Публичные страницы и SEO
+
+Публичная часть (`/`, `/faq`, `/help`, `/articles`, `/articles/:slug`) отделена от приватного кабинета (`/app`, `/requests/:id`, `/admin/users`):
+
+- **SSR-first / SSG**: публичные страницы пререндерятся в статику при сборке (`routeRules` + `nitro.prerender.routes`), содержательный HTML — уже в первом ответе; кабинет — SSR.
+- **Метаданные**: уникальные `title`, `description`, `canonical`, Open Graph на каждой странице (`app/composables/useSeo.ts`); базовый URL — `NUXT_PUBLIC_SITE_URL`.
+- **`public/robots.txt`** (приватные разделы закрыты от индексации) и **`public/sitemap.xml`**.
+- **404**: несуществующая статья или заявка → настоящий HTTP 404 с кастомной страницей (`app/error.vue`).
+- **Производительность**: замеры до/после, бюджет и обоснования оптимизаций — `docs/PERFORMANCE.md`.
+
 ## Тестирование
 
 Три уровня тестов, структура — `tests/unit`, `tests/integration`, `tests/e2e`:
@@ -111,6 +121,7 @@ npm run dev
 ```bash
 npm run test               # unit: бизнес-правила переходов, Zod-схемы, composables (vitest, 36 тестов)
 npm run test:integration   # 28 сквозных API-тестов (нужны запущенные БД и dev-сервер)
+node tests/integration/seo.spec.mjs  # SEO-контракт: метаданные, 404, robots/sitemap
 npm run test:e2e           # Playwright: поднимает изолированную БД и dev-сервер сам
 npm run lint               # статический анализ: nuxt typecheck (vue-tsc)
 npm run build              # продакшн-сборка (включает typecheck)

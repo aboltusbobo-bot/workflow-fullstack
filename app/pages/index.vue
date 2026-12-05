@@ -1,231 +1,132 @@
 <script setup lang="ts">
-import type { Category, Customer, RequestItem, RequestStatus } from '#shared/types'
-import { PRIORITY_LABELS, STATUS_LABELS } from '#shared/transitions'
+// Публичный лендинг. SSR-first, пререндерится в статику (routeRules).
+definePageMeta({ layout: 'public', public: true })
 
-const route = useRoute()
-const router = useRouter()
-const apiError = useApiError()
-
-// Фильтры и поиск — URL state: переживают обновление страницы (fix: потеря состояния после refresh)
-const filters = computed(() => ({
-  status: (route.query.status as RequestStatus | 'all') || 'all',
-  q: (route.query.q as string) || '',
-}))
-
-// Текст в поле поиска — local state; в URL уходит с debounce
-const searchInput = ref(filters.value.q)
-let debounceTimer: ReturnType<typeof setTimeout> | undefined
-
-function setFilter(patch: { status?: string; q?: string }) {
-  const query = { ...route.query }
-  if (patch.status !== undefined) {
-    if (patch.status === 'all') delete query.status
-    else query.status = patch.status
-  }
-  if (patch.q !== undefined) {
-    if (!patch.q) delete query.q
-    else query.q = patch.q
-  }
-  router.replace({ query })
-}
-
-function onSearchInput() {
-  clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => setFilter({ q: searchInput.value.trim() }), 300)
-}
-
-// Загрузка списка: «побеждает» только последний запрос — устаревший ответ
-// медленного запроса не перезапишет результат более нового (fix: гонка поиска)
-const requests = ref<RequestItem[]>([])
-const loading = ref(true)
-
-const latest = useLatestQuery(async (status: string, q: string) => {
-  const params = new URLSearchParams()
-  if (status !== 'all') params.set('status', status)
-  if (q) params.set('q', q)
-  return $fetch<{ requests: RequestItem[] }>(`/api/requests?${params}`)
+useSeo({
+  title: 'WorkFlow — система заявок для команд',
+  description: 'WorkFlow помогает командам принимать, назначать и закрывать заявки: роли клиентов, агентов и операторов, прозрачные статусы и полная история по каждой задаче.',
+  path: '/',
+  image: '/img/hero.webp',
 })
 
-async function reload() {
-  loading.value = true
-  try {
-    const res = await latest.run(filters.value.status, filters.value.q)
-    if (res !== null) requests.value = res.requests
-  } catch (err) {
-    await apiError.handle(err)
-  } finally {
-    loading.value = false
-  }
-}
+const features = [
+  {
+    title: 'Прозрачные статусы',
+    text: '«Новая → В работе → На проверке → Выполнена»: каждый переход проверяется сервером, лишних кнопок в интерфейсе нет.',
+  },
+  {
+    title: 'Роли и права',
+    text: 'Клиент видит свои заявки, агент — назначенные, оператор — все. Администратор управляет пользователями.',
+  },
+  {
+    title: 'История и комментарии',
+    text: 'Вся переписка по заявке хранится в одном месте — ничего не теряется в почте и мессенджерах.',
+  },
+  {
+    title: 'Безопасность',
+    text: 'Сессии с httpOnly-cookie, scrypt-хеши паролей, чужие заявки не существуют для посторонних — буквально.',
+  },
+]
 
-watch(filters, reload)
-onMounted(reload)
-
-// создание заявки
-const creating = ref(false)
-const form = ref({ title: '', description: '', priority: 'medium', customerId: 0, categoryId: 0 })
-const formError = ref('')
-const customers = ref<Customer[]>([])
-const categories = ref<Category[]>([])
-
-// Защита от двойной отправки формы создания
-const createFlight = useSingleFlight(async () => {
-  return await $fetch('/api/requests', { method: 'POST', body: form.value })
-})
-
-// Справочники грузим ДО открытия модалки — иначе можно отправить форму
-// с customerId/categoryId = 0, пока options ещё не подгружены
-async function openCreate() {
-  formError.value = ''
-  if (customers.value.length === 0) {
-    const [c, k] = await Promise.all([
-      $fetch<{ customers: Customer[] }>('/api/customers'),
-      $fetch<{ categories: Category[] }>('/api/categories'),
-    ])
-    customers.value = c.customers
-    categories.value = k.categories
-  }
-  form.value.customerId = customers.value[0]?.id ?? 0
-  form.value.categoryId = categories.value[0]?.id ?? 0
-  creating.value = true
-}
-
-async function submitCreate() {
-  formError.value = ''
-  try {
-    const created = await createFlight.run()
-    if (created === undefined) return // уже отправляется
-    creating.value = false
-    form.value = { title: '', description: '', priority: 'medium', customerId: 0, categoryId: 0 }
-    await reload()
-  } catch (err: unknown) {
-    const e = err as { data?: { statusMessage?: string; data?: { issues?: string[] } } }
-    const issues = e?.data?.data?.issues
-    formError.value = issues?.length ? issues.join('; ') : (e?.data?.statusMessage ?? 'Не удалось создать заявку')
-  }
-}
-
-const statusClasses: Record<string, string> = {
-  new: 'bg-sky-100 text-sky-800',
-  in_progress: 'bg-amber-100 text-amber-800',
-  review: 'bg-violet-100 text-violet-800',
-  done: 'bg-emerald-100 text-emerald-800',
-  cancelled: 'bg-slate-200 text-slate-600',
-}
+const steps = [
+  { n: '01', title: 'Создайте заявку', text: 'Название, описание, приоритет — валидация не даст отправить пустышку.' },
+  { n: '02', title: 'Оператор назначит исполнителя', text: 'Заявка попадает агенту, который берёт её в работу.' },
+  { n: '03', title: 'Проверка и закрытие', text: 'Результат проходит проверку оператором, заявка закрывается.' },
+]
 </script>
 
 <template>
-  <section>
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <!-- Hero -->
+    <section class="grid items-center gap-8 lg:grid-cols-2">
       <div>
-        <h1 class="text-xl font-bold">Заявки</h1>
-        <p class="mt-0.5 text-sm text-slate-500">
-          Показаны только те заявки, к которым у вас есть доступ по роли
+        <h1 class="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          Заявки под контролем — от создания до закрытия
+        </h1>
+        <p class="mt-4 text-lg text-slate-600">
+          WorkFlow — сервис заявок для внутренних команд и заказчиков: роли, статусы,
+          комментарии и полная история каждой задачи.
         </p>
+        <div class="mt-6 flex gap-3">
+          <NuxtLink
+            to="/login"
+            class="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500"
+          >
+            Войти в кабинет
+          </NuxtLink>
+          <NuxtLink
+            to="/articles"
+            class="rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Читать базу знаний
+          </NuxtLink>
+        </div>
       </div>
-      <button
-        type="button"
-        class="cursor-pointer rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-        @click="openCreate"
-      >
-        + Новая заявка
-      </button>
-    </div>
-
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      <input
-        v-model="searchInput"
-        type="search"
-        placeholder="Поиск по номеру, названию, описанию…"
-        class="w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-        @input="onSearchInput"
+      <!-- hero-изображение грузим сразу и в первую очередь: это LCP-элемент -->
+      <img
+        src="/img/hero.webp"
+        alt="Иллюстрация: канбан-доска заявок WorkFlow со статусами"
+        width="1600"
+        height="900"
+        fetchpriority="high"
+        decoding="async"
+        class="w-full rounded-2xl border border-slate-200 shadow-sm"
       />
-      <button
-        v-for="(label, key) in { all: 'Все', ...STATUS_LABELS }"
-        :key="key"
-        type="button"
-        class="cursor-pointer rounded-full border px-3 py-1 text-sm transition-colors"
-        :class="filters.status === key ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'"
-        @click="setFilter({ status: key })"
-      >
-        {{ label }}
-      </button>
-    </div>
+    </section>
 
-    <div v-if="loading && requests.length === 0" class="mt-16 text-center text-slate-500">Загружаем…</div>
-
-    <div v-else-if="requests.length === 0" class="mt-16 text-center text-slate-500">
-      По выбранным фильтрам заявок не найдено
-    </div>
-
-    <div v-else class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-      <NuxtLink
-        v-for="request in requests"
-        :key="request.id"
-        :to="`/requests/${request.id}`"
-        class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
-      >
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-slate-400">{{ request.code }}</span>
-          <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="statusClasses[request.status]">
-            {{ STATUS_LABELS[request.status] }}
-          </span>
-        </div>
-        <h3 class="mt-1 truncate font-semibold">{{ request.title }}</h3>
-        <p class="mt-1 line-clamp-2 text-sm text-slate-500">{{ request.description }}</p>
-        <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
-          <span>Приоритет: {{ PRIORITY_LABELS[request.priority] }}</span>
-          <span>{{ request.assigneeName ?? 'Не назначена' }}</span>
-        </div>
-      </NuxtLink>
-    </div>
-
-    <!-- Создание заявки -->
-    <div v-if="creating" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" @click.self="creating = false">
-      <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
-        <h2 class="text-lg font-bold">Новая заявка</h2>
-        <form class="mt-4 grid gap-3" @submit.prevent="submitCreate">
-          <label class="grid gap-1 text-sm">
-            <span class="text-slate-600">Название</span>
-            <input v-model="form.title" required minlength="3" class="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-          </label>
-          <label class="grid gap-1 text-sm">
-            <span class="text-slate-600">Описание</span>
-            <textarea v-model="form.description" required minlength="10" rows="3" class="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-          </label>
-          <div class="grid grid-cols-3 gap-3">
-            <label class="grid gap-1 text-sm">
-              <span class="text-slate-600">Приоритет</span>
-              <select v-model="form.priority" class="cursor-pointer rounded-lg border border-slate-200 px-2 py-2 text-sm">
-                <option v-for="(label, key) in PRIORITY_LABELS" :key="key" :value="key">{{ label }}</option>
-              </select>
-            </label>
-            <label class="grid gap-1 text-sm">
-              <span class="text-slate-600">Заказчик</span>
-              <select v-model.number="form.customerId" class="cursor-pointer rounded-lg border border-slate-200 px-2 py-2 text-sm">
-                <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option>
-              </select>
-            </label>
-            <label class="grid gap-1 text-sm">
-              <span class="text-slate-600">Категория</span>
-              <select v-model.number="form.categoryId" class="cursor-pointer rounded-lg border border-slate-200 px-2 py-2 text-sm">
-                <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-              </select>
-            </label>
-          </div>
-
-          <p v-if="formError" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ formError }}</p>
-
-          <div class="flex justify-end gap-2">
-            <button type="button" class="cursor-pointer rounded-lg border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50" @click="creating = false">
-              Отмена
-            </button>
-            <button type="submit" :disabled="createFlight.pending.value" class="cursor-pointer rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
-              {{ createFlight.pending.value ? 'Создаём…' : 'Создать' }}
-            </button>
-          </div>
-        </form>
+    <!-- Преимущества -->
+    <section class="mt-16">
+      <h2 class="text-2xl font-bold">Почему WorkFlow</h2>
+      <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article
+          v-for="f in features"
+          :key="f.title"
+          class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+        >
+          <h3 class="font-semibold">{{ f.title }}</h3>
+          <p class="mt-2 text-sm text-slate-600">{{ f.text }}</p>
+        </article>
       </div>
-    </div>
-  </section>
+    </section>
+
+    <!-- Как это работает -->
+    <section class="mt-16 grid items-center gap-8 lg:grid-cols-2">
+      <!-- изображение ниже первого экрана — lazy loading -->
+      <img
+        src="/img/steps.webp"
+        alt="Иллюстрация: три шага работы с заявкой"
+        width="1200"
+        height="675"
+        loading="lazy"
+        decoding="async"
+        class="w-full rounded-2xl border border-slate-200 shadow-sm"
+      />
+      <div>
+        <h2 class="text-2xl font-bold">Как это работает</h2>
+        <ol class="mt-6 flex flex-col gap-5">
+          <li v-for="s in steps" :key="s.n" class="flex gap-4">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-sm font-bold text-indigo-600">{{ s.n }}</span>
+            <div>
+              <h3 class="font-semibold">{{ s.title }}</h3>
+              <p class="mt-1 text-sm text-slate-600">{{ s.text }}</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="mt-16 rounded-2xl bg-indigo-600 px-6 py-10 text-center text-white">
+      <h2 class="text-2xl font-bold">Готовы навести порядок в заявках?</h2>
+      <p class="mx-auto mt-2 max-w-xl text-indigo-100">
+        Войдите под демо-учётной записью и посмотрите, как устроен рабочий кабинет.
+      </p>
+      <NuxtLink
+        to="/login"
+        class="mt-6 inline-block rounded-lg bg-white px-6 py-2.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+      >
+        Перейти ко входу
+      </NuxtLink>
+    </section>
+  </div>
 </template>

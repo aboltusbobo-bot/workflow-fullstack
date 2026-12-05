@@ -12,13 +12,14 @@ async function login(page: Page, email: string, password: string) {
   await page.getByPlaceholder('client@wf.local').fill(email)
   await page.locator('input[type=password]').fill(password)
   await page.getByRole('button', { name: 'Войти' }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL(/\/app$/)
   await expect(page.getByRole('heading', { name: 'Заявки' })).toBeVisible()
 }
 
 async function logout(page: Page) {
   await page.getByRole('button', { name: 'Выйти' }).click()
-  await expect(page).toHaveURL(/\/login$/)
+  // после выхода — публичный лендинг
+  await expect(page).toHaveURL(/\/$/)
 }
 
 test.describe.serial('WorkFlow E2E', () => {
@@ -59,6 +60,8 @@ test.describe.serial('WorkFlow E2E', () => {
     // --- агент (исполнитель) отправляет на проверку и комментирует ---
     await login(page, 'agent@wf.local', 'agent123')
     await page.getByRole('link').filter({ hasText: title }).click()
+    // ждём страницу заявки: на списке есть одноимённая кнопка фильтра
+    await expect(page.getByRole('heading', { name: title })).toBeVisible()
 
     await page.getByRole('button', { name: 'На проверке' }).click()
     await expect(page.getByText('Статус изменён на «На проверке»')).toBeVisible()
@@ -75,7 +78,7 @@ test.describe.serial('WorkFlow E2E', () => {
     await logout(page)
 
     // прямой переход на приватный route уводит на /login
-    await page.goto('/')
+    await page.goto('/app')
     await expect(page).toHaveURL(/\/login$/)
 
     // и API тоже отдаёт 401
@@ -146,5 +149,37 @@ test.describe.serial('WorkFlow E2E', () => {
     await expect(page.locator('input[type=search]')).toHaveValue('сканер')
     await expect(page.getByRole('link').filter({ hasText: 'E2E: сломался сканер' })).toBeVisible()
     await expect(page.getByRole('link').filter({ hasText: 'WF-1002' })).toHaveCount(0) // status=new — отфильтрована
+  })
+})
+
+test.describe('Публичные страницы (SSR-first)', () => {
+  const publicPages = [
+    ['/', 'Заявки под контролем'],
+    ['/faq', 'Частые вопросы'],
+    ['/help', 'Центр помощи'],
+    ['/articles', 'База знаний'],
+    ['/articles/roli-v-workflow', 'Роли: клиент, агент, оператор, администратор'],
+  ]
+
+  for (const [path, needle] of publicPages) {
+    test(`${path}: доступна без авторизации, без hydration mismatch`, async ({ page }) => {
+      const hydrationErrors: string[] = []
+      page.on('console', (m) => {
+        if (/hydrat|mismatch/i.test(m.text()) && m.type() !== 'debug') hydrationErrors.push(m.text())
+      })
+      page.on('pageerror', (e) => hydrationErrors.push(e.message))
+
+      const res = await page.goto(path)
+      expect(res?.status()).toBe(200)
+      await expect(page.getByRole('heading', { name: needle, exact: false }).first()).toBeVisible()
+      // ни одного предупреждения о гидратации
+      expect(hydrationErrors).toEqual([])
+    })
+  }
+
+  test('несуществующая статья отдаёт страницу 404', async ({ page }) => {
+    const res = await page.goto('/articles/takoy-stati-net')
+    expect(res?.status()).toBe(404)
+    await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible()
   })
 })

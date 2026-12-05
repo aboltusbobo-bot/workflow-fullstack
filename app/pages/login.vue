@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// /login — публичная страница (иначе guard уйдёт в бесконечный редирект на саму себя)
+definePageMeta({ layout: 'public', public: true })
+
 const auth = useAuthStore()
 
 const email = ref('')
@@ -11,7 +14,7 @@ async function submit() {
   loading.value = true
   try {
     await auth.login(email.value, password.value)
-    await navigateTo('/')
+    await navigateTo('/app')
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     error.value = e?.data?.statusMessage ?? 'Не удалось войти'
