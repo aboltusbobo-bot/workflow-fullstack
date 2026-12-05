@@ -104,14 +104,29 @@ npm run dev
 | Администратор | admin@wf.local | admin123 |
 | Агент (деактивирован) | inactive@wf.local | agent123 |
 
-## Проверка
+## Тестирование
 
-`scripts/api-test.mjs` — 23 сквозных API-теста: авторизация, видимость по ролям, запрет чужих заявок, переходы статусов, деактивированный исполнитель, админские запреты для агента, комментарии, logout. На момент сдачи все проходят.
+Три уровня тестов, структура — `tests/unit`, `tests/integration`, `tests/e2e`:
+
+```bash
+npm run test               # unit: бизнес-правила переходов, Zod-схемы, composables (vitest, 36 тестов)
+npm run test:integration   # 28 сквозных API-тестов (нужны запущенные БД и dev-сервер)
+npm run test:e2e           # Playwright: поднимает изолированную БД и dev-сервер сам
+npm run lint               # статический анализ: nuxt typecheck (vue-tsc)
+npm run build              # продакшн-сборка (включает typecheck)
+```
+
+- **Unit** (`tests/unit/`): матрица переходов статусов и ролей, валидация входных данных, `useSingleFlight` (двойная отправка), `useLatestQuery` (гонка запросов).
+- **Integration** (`tests/integration/api.spec.mjs`): авторизация, видимость по ролям, поиск `?q=`, фильтр статуса, запрет чужих заявок, переходы, коды 400/401/403/404/409, logout.
+- **E2E** (`tests/e2e/workflow.spec.ts`): полный цикл login → создание заявки → назначение исполнителя → смена статуса → комментарий → logout, плюс регрессии на каждый баг из `BUGS.md`. Запускается изолированно: временная embedded-БД (порт 5545) + отдельный dev-сервер (порт 8723), всё гасится после прогона.
+
+Найденные и исправленные баги (шаги воспроизведения, root cause, фикс, регрессионные тесты) — в `BUGS.md`.
 
 ## Структура
 
 ```
 app/                     # клиент (только app-код)
+├── composables/         # useSingleFlight, useLatestQuery, useApiError
 ├── middleware/auth.global.ts
 ├── pages/ (login, index, requests/[id], admin/users)
 └── stores/auth.ts
@@ -120,5 +135,9 @@ server/                  # сервер (только server-код)
 ├── auth/session.ts      # сессии, requireUser/requireRole
 └── db/ (pool, schema.sql, helpers)
 shared/                  # общее: типы, константы, правила переходов, Zod-схемы
-scripts/ (seed.mjs, dev-db.mjs, api-test.mjs)
+tests/
+├── unit/                # vitest: правила, схемы, composables
+├── integration/         # сквозные API-тесты
+└── e2e/                 # Playwright-сценарии
+scripts/ (seed.mjs, dev-db.mjs, e2e.mjs)
 ```

@@ -2,26 +2,80 @@
 import type { Category, Customer, RequestItem, RequestStatus } from '#shared/types'
 import { PRIORITY_LABELS, STATUS_LABELS } from '#shared/transitions'
 
-const { data, refresh } = await useFetch<{ requests: RequestItem[] }>('/api/requests')
-const requests = computed(() => data.value?.requests ?? [])
+const route = useRoute()
+const router = useRouter()
+const apiError = useApiError()
 
-// фильтр по статусу — локальное состояние страницы
-const statusFilter = ref<RequestStatus | 'all'>('all')
-const filtered = computed(() =>
-  statusFilter.value === 'all' ? requests.value : requests.value.filter((r) => r.status === statusFilter.value),
-)
+// Фильтры и поиск — URL state: переживают обновление страницы (fix: потеря состояния после refresh)
+const filters = computed(() => ({
+  status: (route.query.status as RequestStatus | 'all') || 'all',
+  q: (route.query.q as string) || '',
+}))
+
+// Текст в поле поиска — local state; в URL уходит с debounce
+const searchInput = ref(filters.value.q)
+let debounceTimer: ReturnType<typeof setTimeout> | undefined
+
+function setFilter(patch: { status?: string; q?: string }) {
+  const query = { ...route.query }
+  if (patch.status !== undefined) {
+    if (patch.status === 'all') delete query.status
+    else query.status = patch.status
+  }
+  if (patch.q !== undefined) {
+    if (!patch.q) delete query.q
+    else query.q = patch.q
+  }
+  router.replace({ query })
+}
+
+function onSearchInput() {
+  clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => setFilter({ q: searchInput.value.trim() }), 300)
+}
+
+// Загрузка списка: «побеждает» только последний запрос — устаревший ответ
+// медленного запроса не перезапишет результат более нового (fix: гонка поиска)
+const requests = ref<RequestItem[]>([])
+const loading = ref(true)
+
+const latest = useLatestQuery(async (status: string, q: string) => {
+  const params = new URLSearchParams()
+  if (status !== 'all') params.set('status', status)
+  if (q) params.set('q', q)
+  return $fetch<{ requests: RequestItem[] }>(`/api/requests?${params}`)
+})
+
+async function reload() {
+  loading.value = true
+  try {
+    const res = await latest.run(filters.value.status, filters.value.q)
+    if (res !== null) requests.value = res.requests
+  } catch (err) {
+    await apiError.handle(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(filters, reload)
+onMounted(reload)
 
 // создание заявки
 const creating = ref(false)
 const form = ref({ title: '', description: '', priority: 'medium', customerId: 0, categoryId: 0 })
 const formError = ref('')
-const saving = ref(false)
-
 const customers = ref<Customer[]>([])
 const categories = ref<Category[]>([])
 
+// Защита от двойной отправки формы создания
+const createFlight = useSingleFlight(async () => {
+  return await $fetch('/api/requests', { method: 'POST', body: form.value })
+})
+
+// Справочники грузим ДО открытия модалки — иначе можно отправить форму
+// с customerId/categoryId = 0, пока options ещё не подгружены
 async function openCreate() {
-  creating.value = true
   formError.value = ''
   if (customers.value.length === 0) {
     const [c, k] = await Promise.all([
@@ -33,22 +87,21 @@ async function openCreate() {
   }
   form.value.customerId = customers.value[0]?.id ?? 0
   form.value.categoryId = categories.value[0]?.id ?? 0
+  creating.value = true
 }
 
 async function submitCreate() {
   formError.value = ''
-  saving.value = true
   try {
-    await $fetch('/api/requests', { method: 'POST', body: form.value })
+    const created = await createFlight.run()
+    if (created === undefined) return // уже отправляется
     creating.value = false
     form.value = { title: '', description: '', priority: 'medium', customerId: 0, categoryId: 0 }
-    await refresh()
+    await reload()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string; data?: { issues?: string[] } } }
     const issues = e?.data?.data?.issues
     formError.value = issues?.length ? issues.join('; ') : (e?.data?.statusMessage ?? 'Не удалось создать заявку')
-  } finally {
-    saving.value = false
   }
 }
 
@@ -79,28 +132,35 @@ const statusClasses: Record<string, string> = {
       </button>
     </div>
 
-    <div class="mt-4 flex flex-wrap gap-1.5">
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <input
+        v-model="searchInput"
+        type="search"
+        placeholder="Поиск по номеру, названию, описанию…"
+        class="w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+        @input="onSearchInput"
+      />
       <button
         v-for="(label, key) in { all: 'Все', ...STATUS_LABELS }"
         :key="key"
         type="button"
         class="cursor-pointer rounded-full border px-3 py-1 text-sm transition-colors"
-        :class="statusFilter === key ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'"
-        @click="statusFilter = key as RequestStatus | 'all'"
+        :class="filters.status === key ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'"
+        @click="setFilter({ status: key })"
       >
         {{ label }}
       </button>
     </div>
 
-    <div v-if="!data" class="mt-16 text-center text-slate-500">Загружаем…</div>
+    <div v-if="loading && requests.length === 0" class="mt-16 text-center text-slate-500">Загружаем…</div>
 
-    <div v-else-if="filtered.length === 0" class="mt-16 text-center text-slate-500">
-      Заявок нет
+    <div v-else-if="requests.length === 0" class="mt-16 text-center text-slate-500">
+      По выбранным фильтрам заявок не найдено
     </div>
 
     <div v-else class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
       <NuxtLink
-        v-for="request in filtered"
+        v-for="request in requests"
         :key="request.id"
         :to="`/requests/${request.id}`"
         class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
@@ -160,8 +220,8 @@ const statusClasses: Record<string, string> = {
             <button type="button" class="cursor-pointer rounded-lg border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50" @click="creating = false">
               Отмена
             </button>
-            <button type="submit" :disabled="saving" class="cursor-pointer rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
-              {{ saving ? 'Создаём…' : 'Создать' }}
+            <button type="submit" :disabled="createFlight.pending.value" class="cursor-pointer rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
+              {{ createFlight.pending.value ? 'Создаём…' : 'Создать' }}
             </button>
           </div>
         </form>

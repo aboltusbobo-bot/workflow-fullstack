@@ -31,6 +31,9 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     await $fetch('/api/auth/logout', { method: 'POST' })
     user.value = null
+    // сбрасываем кеш useFetch — иначе после выхода приватные данные
+    // могут остаться на страницах и показаться следующему пользователю
+    await clearNuxtData()
   }
 
   return { user, loaded, fetchSession, login, logout }

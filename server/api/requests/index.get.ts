@@ -8,13 +8,18 @@ import { REQUEST_SELECT, rowToRequest, visibilityWhere } from '../../db/helpers'
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
-  const { status } = getQuery(event)
+  const { status, q } = getQuery(event)
 
   const { clause, params } = visibilityWhere(user)
   let sql = `${REQUEST_SELECT} WHERE ${clause}`
   if (typeof status === 'string' && status) {
     params.push(status)
     sql += ` AND r.status = $${params.length}`
+  }
+  // полнотекстовый поиск по номеру, названию и описанию
+  if (typeof q === 'string' && q.trim()) {
+    params.push(`%${q.trim()}%`)
+    sql += ` AND (r.title ILIKE $${params.length} OR r.code ILIKE $${params.length} OR r.description ILIKE $${params.length})`
   }
   sql += ' ORDER BY r.created_at DESC'
 

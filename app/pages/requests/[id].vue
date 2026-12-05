@@ -14,11 +14,11 @@ const comments = computed(() => commentsData.data.value?.comments ?? [])
 
 const error = ref('')
 const info = ref('')
+const apiError = useApiError()
 
-function showError(err: unknown) {
-  const e = err as { data?: { statusMessage?: string } }
-  error.value = e?.data?.statusMessage ?? 'Операция не выполнена'
-  setTimeout(() => (error.value = ''), 5000)
+async function showError(err: unknown) {
+  // 401 обрабатывается внутри (разлогин + редирект); остальное показываем на странице
+  error.value = await apiError.handle(err)
 }
 
 // --- переходы статусов: кнопки строятся из shared-правил, сервер их же проверяет ---
@@ -88,21 +88,22 @@ async function changeAssignee(event: Event) {
 }
 
 // --- комментарии ---
+// useSingleFlight не даёт отправить комментарий дважды (двойной клик, Enter во время отправки)
 const commentText = ref('')
-const sending = ref(false)
+const commentFlight = useSingleFlight(async (text: string) => {
+  await $fetch(`/api/requests/${id}/comments`, { method: 'POST', body: { text } })
+  commentText.value = ''
+  await commentsData.refresh()
+})
+const sending = commentFlight.pending
 
 async function submitComment() {
   const text = commentText.value.trim()
-  if (!text || sending.value) return
-  sending.value = true
+  if (!text) return
   try {
-    await $fetch(`/api/requests/${id}/comments`, { method: 'POST', body: { text } })
-    commentText.value = ''
-    await commentsData.refresh()
+    await commentFlight.run(text)
   } catch (err) {
-    showError(err)
-  } finally {
-    sending.value = false
+    await showError(err)
   }
 }
 

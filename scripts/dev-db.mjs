@@ -4,6 +4,7 @@
 
 import EmbeddedPostgres from 'embedded-postgres'
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -18,7 +19,10 @@ const pg = new EmbeddedPostgres({
   persistent: true,
 })
 
-await pg.initialise()
+// если кластер уже проинициализирован (перезапуск) — initdb не нужен
+if (!existsSync(join(here, '../.pg-data/PG_VERSION'))) {
+  await pg.initialise()
+}
 await pg.start()
 try {
   await pg.createDatabase('workflow')
