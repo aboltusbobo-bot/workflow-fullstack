@@ -1,0 +1,9 @@
+node_modules
+.nuxt
+.output
+.data
+.pg-data
+dist
+*.log
+.DS_Store
+.env
