@@ -1,0 +1,12 @@
+node_modules
+.nuxt
+.output
+.git
+.pg-data
+.pg-e2e
+test-results
+playwright-report
+*.log
+.env
+docs/screenshots
+workflow-fullstack*.zip

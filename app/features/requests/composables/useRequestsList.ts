@@ -66,6 +66,17 @@ export function useRequestsList() {
 
   // --- создание заявки ---
   const creating = ref(false)
+
+  // Esc закрывает модалку создания независимо от фокуса
+  function onCreateKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') creating.value = false
+  }
+  if (import.meta.client) {
+    watch(creating, (open) => {
+      if (open) window.addEventListener('keydown', onCreateKeydown)
+      else window.removeEventListener('keydown', onCreateKeydown)
+    })
+  }
   const form = ref({ title: '', description: '', priority: 'medium', customerId: 0, categoryId: 0 })
   const formError = ref('')
 

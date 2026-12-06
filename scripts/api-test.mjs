@@ -53,9 +53,9 @@ await call('admin', 'POST', '/api/auth/login', { email: 'admin@wf.local', passwo
 const clientList = (await call('client', 'GET', '/api/requests')).data.requests
 const agentList = (await call('agent', 'GET', '/api/requests')).data.requests
 const operatorList = (await call('operator', 'GET', '/api/requests')).data.requests
-check('клиент видит только свои заявки', clientList.every((x) => x.authorName === 'Кирилл Клиентов') && clientList.length === 2, `клиент: ${clientList.length}`)
-check('агент видит только назначенные ему', agentList.every((x) => x.assigneeName === 'Александр Агентов') && agentList.length === 3, `агент: ${agentList.length}`)
-check('оператор видит все', operatorList.length === 4, `оператор: ${operatorList.length}`)
+check('клиент видит только свои заявки', clientList.every((x) => x.authorName === 'Кирилл Клиентов') && clientList.length === 3, `клиент: ${clientList.length}`)
+check('агент видит только назначенные ему', agentList.every((x) => x.assigneeName === 'Александр Агентов') && agentList.length === 4, `агент: ${agentList.length}`)
+check('оператор видит все', operatorList.length === 5, `оператор: ${operatorList.length}`)
 
 // --- клиент не может прямым вызовом получить чужую заявку ---
 const otherId = operatorList.find((x) => x.authorName !== 'Кирилл Клиентов').id

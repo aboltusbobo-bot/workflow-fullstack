@@ -91,3 +91,28 @@ set DATABASE_URL=postgres://postgres:postgres@localhost:5544/workflow
 node .output/server/index.mjs        # в другом терминале:
 node scripts/perf.mjs http://127.0.0.1:3000
 ```
+
+## Финальный замер (release v1.0.0, 2026-12-06)
+
+Production-сборка (`node .output/server/index.mjs`), локальная машина, embedded PostgreSQL:
+
+| Страница | Статус | TTFB, мс | Полный ответ, мс | HTML, КБ | JS файлов | JS, КБ | Изображения, КБ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| / | 200 | 25,2 | 26,3 | 9,4 | 2 | 229,6 | 17,9 |
+| /faq | 200 | 1,1 | 1,2 | 8,6 | 2 | 229,6 | 0 |
+| /help | 200 | 1,5 | 1,6 | 6,8 | 2 | 229,6 | 0 |
+| /articles | 200 | 1,0 | 1,2 | 7,8 | 2 | 229,6 | 29,4 |
+| /articles/roli-v-workflow | 200 | 0,8 | 0,9 | 6,5 | 2 | 229,6 | 5,4 |
+
+Итог против baseline: TTFB публичных страниц 12–1300 мс → 0,8–25 мс (пререндер в статику),
+изображения 2,2–8,9 МБ → 0–29 КБ (WebP + lazy loading), initial JS стабилен ~230 КБ.
+Приватные страницы (`/app`, `/requests/*`) — SSR по требованию, кеширование запрещено сессионностью данных.
+
+## Как повторить замер
+
+```bash
+node scripts/dev-db.mjs                                  # БД (порт 5544)
+DATABASE_URL=postgres://postgres:postgres@localhost:5544/workflow \
+  PORT=8740 node .output/server/index.mjs                # prod-сервер
+node scripts/perf.mjs http://127.0.0.1:8740
+```

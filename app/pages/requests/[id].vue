@@ -86,6 +86,7 @@ const { comments, commentText, sending, submitComment } = useComments({ id, comm
           <form class="mt-4 flex flex-col gap-2" @submit.prevent="submitComment">
             <textarea
               v-model="commentText"
+              aria-label="Текст комментария"
               rows="3"
               placeholder="Написать комментарий…"
               class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -112,7 +113,7 @@ const { comments, commentText, sending, submitComment } = useComments({ id, comm
           </ul>
           <p v-else class="mt-3 text-sm text-slate-400">Вложений пока нет.</p>
           <label class="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
-            <input type="file" class="hidden" :accept="attachmentsApi.accept" @change="attachmentsApi.onFileInput" />
+            <input type="file" class="hidden" aria-label="Прикрепить файл" :accept="attachmentsApi.accept" @change="attachmentsApi.onFileInput" />
             {{ attachmentsApi.uploading.value ? 'Загружаем…' : 'Прикрепить файл' }}
           </label>
           <p class="mt-1 text-xs text-slate-400">До 5 МБ, не больше 10 файлов: {{ attachmentsApi.allowedLabel }}</p>
@@ -179,13 +180,14 @@ const { comments, commentText, sending, submitComment } = useComments({ id, comm
     </div>
 
     <!-- Эскалация: обязательная причина -->
-    <div v-if="escalateOpen" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" @click.self="escalateOpen = false">
+    <div v-if="escalateOpen" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Эскалация заявки" @click.self="escalateOpen = false" @keydown.esc="escalateOpen = false">
       <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
         <h2 class="text-lg font-bold">Эскалировать заявку</h2>
         <p class="mt-1 text-sm text-slate-500">Укажите причину эскалации — без неё перевести заявку нельзя</p>
         <form class="mt-4 grid gap-3" @submit.prevent="submitEscalate">
           <textarea
             v-model="escalateReason"
+            aria-label="Причина эскалации"
             required
             minlength="5"
             rows="3"

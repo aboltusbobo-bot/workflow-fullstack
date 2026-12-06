@@ -32,6 +32,7 @@ const {
       <input
         v-model="searchInput"
         type="search"
+        aria-label="Поиск заявок"
         placeholder="Поиск по номеру, названию, описанию…"
         class="w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
         @input="onSearchInput"
@@ -77,7 +78,7 @@ const {
     </div>
 
     <!-- Создание заявки -->
-    <div v-if="creating" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" @click.self="creating = false">
+    <div v-if="creating" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Новая заявка" @click.self="creating = false" @keydown.esc="creating = false">
       <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
         <h2 class="text-lg font-bold">Новая заявка</h2>
         <form class="mt-4 grid gap-3" @submit.prevent="submitCreate">

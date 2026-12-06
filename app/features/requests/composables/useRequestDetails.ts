@@ -50,6 +50,22 @@ export function useRequestDetails({ id, request, refresh }: RequestDetailsSource
   const escalateOpen = ref(false)
   const escalateReason = ref('')
 
+  // Esc закрывает модалку независимо от того, где фокус; при открытии фокус в поле причины
+  function onEscalateKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') escalateOpen.value = false
+  }
+  if (import.meta.client) {
+    watch(escalateOpen, async (open) => {
+      if (open) {
+        window.addEventListener('keydown', onEscalateKeydown)
+        await nextTick()
+        document.querySelector<HTMLElement>('[aria-label="Причина эскалации"]')?.focus()
+      } else {
+        window.removeEventListener('keydown', onEscalateKeydown)
+      }
+    })
+  }
+
   function onStatusClick(status: RequestStatus) {
     if (status === 'escalated') {
       escalateReason.value = ''

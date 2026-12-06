@@ -1,170 +1,112 @@
-# WorkFlow Full-Stack — Nuxt 4 + Nitro + PostgreSQL
+# WorkFlow — система заявок с SLA, эскалациями и аналитикой
 
-Полнофункциональная система заявок: собственная база данных PostgreSQL, серверные endpoints на Nitro, авторизация с сессиями, ролевая модель и серверная проверка прав для каждой защищённой операции.
+Full-stack тикет-система: клиенты создают заявки, операторы распределяют,
+агенты исполняют, администратор управляет SLA, пользователями и смотрит
+аналитику. Nuxt 4 + Nitro + PostgreSQL.
+
+![Лендинг](docs/screenshots/01-landing.png)
+
+## Проблема
+
+Малой команде поддержки нужен рабочий инструмент заявок без перегруза
+enterprise-систем: роли и видимость, контролируемый workflow статусов,
+сроки реакции (SLA), эскалации с причиной, вложения и уведомления —
+плюс понятная админка и воспроизводимый запуск «из коробки».
+
+## Решение
+
+- **Роли и видимость**: client / agent / operator / admin. Клиент видит только
+  свои заявки, агент — назначенные, оператор и админ — все. Каждая проверка
+  выполняется на сервере; чужая заявка отдаёт 404.
+- **Контролируемый workflow**: переходы статусов (`new → in_progress → review →
+  done`, отмена, эскалация) описаны декларативной матрицей в `shared/` —
+  сервер проверяет каждый переход, UI показывает только разрешённые действия.
+- **SLA по приоритетам**: настраивается админом; дедлайн на карточке заявки,
+  уведомление при приближении (80% времени), сводка соблюдения в аналитике.
+- **Эскалации с обязательной причиной**, **вложения** (5 МБ, до 10 файлов,
+  PNG/JPEG/WebP/PDF/TXT), **in-app уведомления** о назначении, эскалации и SLA.
+- **Публичная часть** (лендинг, FAQ, база знаний) — статический пререндер с
+  SEO-метаданными; кабинет — SSR.
 
 ## Стек
 
-- **Nuxt 4 + Nitro** (server routes)
-- **PostgreSQL** (схема: `server/db/schema.sql`)
-- **TypeScript**
-- **Zod** — типобезопасная валидация всех входных данных API
-- **Pinia** — сессия пользователя на клиенте
-- **Tailwind CSS 4**
-
-## Роли и права
-
-| Действие | Client | Agent | Operator | Admin |
-|---|:-:|:-:|:-:|:-:|
-| Создать заявку | ✅ | ✅ | ✅ | ✅ |
-| Видеть заявки | только свои | только назначенные | все | все |
-| Менять текст/приоритет | свои | — | ✅ | ✅ |
-| Переходы статусов | отмена своей `new` | по матрице, если исполнитель | по матрице | по матрице |
-| Назначать исполнителя | — | — | ✅ | ✅ |
-| Управление пользователями | — | — | — | ✅ |
-
-Сервер проверяет права **на каждой** защищённой операции — сокрытие кнопок в UI лишь отражение серверных правил (`shared/utils/transitions.ts`).
-
-### Правила переходов статусов
-
-```
-new         → in_progress  (operator, admin)
-new         → cancelled    (client-автор, operator, admin)
-in_progress → review       (исполнитель, operator, admin)
-in_progress → cancelled    (operator, admin)
-review      → done         (operator, admin)
-review      → in_progress  (operator, admin)
-review      → cancelled    (operator, admin)
-done, cancelled → финальные, переходов нет
-```
-
-## API endpoints
-
-| Метод | Путь | Описание |
-|---|---|---|
-| POST | `/api/auth/login` | вход, выдача сессионной cookie (httpOnly) |
-| POST | `/api/auth/logout` | выход, удаление сессии |
-| GET | `/api/auth/session` | текущий пользователь |
-| GET | `/api/requests` | список заявок с видимостью по роли |
-| POST | `/api/requests` | создание заявки |
-| GET | `/api/requests/:id` | заявка (чужая → 404) |
-| PATCH | `/api/requests/:id` | изменение полей/статуса/исполнителя с проверкой прав |
-| GET/POST | `/api/requests/:id/comments` | комментарии (только для видящих заявку) |
-| GET | `/api/users` | пользователи (agent — только активные сотрудники, client — 403) |
-| PATCH | `/api/users/:id` | активация/роль — только admin |
-| GET | `/api/customers`, `/api/categories` | справочники для форм |
-
-## Коды ошибок
-
-`400` — валидация Zod (с перечнем проблем) · `401` — не авторизован · `403` — роль не позволяет · `404` — нет ресурса или нет доступа к нему · `409` — конфликт бизнес-правил (недопустимый переход статуса, деактивированный исполнитель).
-
-## Безопасность
-
-- Пароли — scrypt-хеши, сессии — в таблице `sessions` с истечением, cookie httpOnly.
-- Приватные данные не отдаются неавторизованным (401) и чужакам (404 — не раскрываем факт существования).
-- Деактивация пользователя гасит все его сессии; деактивированного нельзя назначить исполнителем (409).
-- Административные действия — только admin (агент/оператор получают 403).
-- Изоляция слоёв: общий код только через `#shared/*`; `server/db` и `server/auth` не импортируются в `app/`.
+Nuxt 4 (Vue 3, TS) · Nitro (API) · PostgreSQL · Pinia · Tailwind CSS 4 ·
+Zod · Vitest · Playwright · Docker
 
 ## Запуск
 
-### Вариант 1: Docker (рекомендуется)
+### Docker (рекомендуется)
 
 ```bash
-docker compose up -d
-npm install
-npm run seed          # схема + демо-данные
-npm run dev
+docker compose up --build   # приложение + PostgreSQL + автосид
+# http://localhost:3000
 ```
 
-### Вариант 2: без установки PostgreSQL (embedded)
+### Локально (без Docker)
 
 ```bash
 npm install
-npm run db:embedded   # поднимет встроенный PostgreSQL на :5544, применит схему и seed
-# в другом терминале:
-set DATABASE_URL=postgres://postgres:postgres@localhost:5544/workflow
-npm run dev
+node scripts/dev-db.mjs     # embedded PostgreSQL на порту 5544, схема + seed
+npm run dev                 # http://localhost:3000
 ```
 
-### Вариант 3: существующий PostgreSQL
+Конфигурация — через переменные окружения, см. `.env.example`.
+Секретов в репозитории нет; seed-пароли — демо, для разработки.
 
-```bash
-set DATABASE_URL=postgres://user:password@host:5432/workflow
-npm run seed
-npm run dev
-```
-
-## Демо-доступы (после seed)
+### Демо-аккаунты (вымышленные персоны)
 
 | Роль | Email | Пароль |
 |---|---|---|
 | Клиент | client@wf.local | client123 |
-| Агент | agent@wf.local | agent123 |
 | Оператор | operator@wf.local | operator123 |
-| Администратор | admin@wf.local | admin123 |
-| Агент (деактивирован) | inactive@wf.local | agent123 |
+| Агент | agent@wf.local | agent123 |
+| Админ | admin@wf.local | admin123 |
 
-## Публичные страницы и SEO
+**5-минутный демо-сценарий по всем функциям: [docs/DEMO.md](docs/DEMO.md).**
 
-Публичная часть (`/`, `/faq`, `/help`, `/articles`, `/articles/:slug`) отделена от приватного кабинета (`/app`, `/requests/:id`, `/admin/users`):
+## Скриншоты
 
-- **SSR-first / SSG**: публичные страницы пререндерятся в статику при сборке (`routeRules` + `nitro.prerender.routes`), содержательный HTML — уже в первом ответе; кабинет — SSR.
-- **Метаданные**: уникальные `title`, `description`, `canonical`, Open Graph на каждой странице (`app/composables/useSeo.ts`); базовый URL — `NUXT_PUBLIC_SITE_URL`.
-- **`public/robots.txt`** (приватные разделы закрыты от индексации) и **`public/sitemap.xml`**.
-- **404**: несуществующая статья или заявка → настоящий HTTP 404 с кастомной страницей (`app/error.vue`).
-- **Производительность**: замеры до/после, бюджет и обоснования оптимизаций — `docs/PERFORMANCE.md`.
+| Список заявок | Эскалированная заявка (SLA, причина, вложения) |
+|---|---|
+| ![Заявки](docs/screenshots/02-requests.png) | ![Заявка](docs/screenshots/03-request-escalated.png) |
 
-## Тестирование
+| Уведомления | Настройка SLA | Аналитика |
+|---|---|---|
+| ![Уведомления](docs/screenshots/04-notifications.png) | ![SLA](docs/screenshots/05-admin-sla.png) | ![Аналитика](docs/screenshots/06-admin-analytics.png) |
 
-Три уровня тестов, структура — `tests/unit`, `tests/integration`, `tests/e2e`:
+## Архитектура
 
-```bash
-npm run test               # unit: бизнес-правила переходов, Zod-схемы, composables (vitest, 36 тестов)
-npm run test:integration   # 28 сквозных API-тестов (нужны запущенные БД и dev-сервер)
-node tests/integration/seo.spec.mjs  # SEO-контракт: метаданные, 404, robots/sitemap
-npm run test:e2e           # Playwright: поднимает изолированную БД и dev-сервер сам
-npm run lint               # статический анализ: nuxt typecheck (vue-tsc)
-npm run build              # продакшн-сборка (включает typecheck)
-```
+Слои: тонкие страницы → доменные composables (`app/features/*`) → HTTP →
+тонкие API-адаптеры → сервисы (`server/services/*`) → доступ к данным.
+Общий код (`shared/types`, `shared/utils`) не зависит от Vue/Nitro.
+Правила зависимостей проверяются автотестом.
+Подробно: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (диаграмма + ADR),
+компромиссы: [docs/TRADEOFFS.md](docs/TRADEOFFS.md).
 
-## Возможности (задание 8)
+## Тестирование и CI
 
-- **SLA по приоритетам**: настраивается админом на странице `/admin/sla` (API `/api/admin/sla`). Дедлайн = создание + часы SLA; при 80% времени исполнитель получает уведомление `sla_approaching`.
-- **Статус `escalated`** с обязательной причиной (проверяется Zod-схемой и сервисом); правила переходов — в `shared/utils/transitions.ts`.
-- **Вложения** к заявкам: до 5 МБ, не больше 10 файлов, типы PNG/JPEG/WebP/PDF/TXT (лимиты — `shared/utils/attachments.ts`, проверяются и на клиенте, и на сервере).
-- **Уведомления**: о назначении исполнителем, эскалации и приближении SLA. Колокол в шапке, страница `/app/notifications`, отметка о прочтении.
-- **Административная аналитика** `/admin/analytics`: заявки по статусам, соблюдение SLA (в норме / на исходе / просрочены), загрузка исполнителей.
+| Уровень | Команда | Покрытие |
+|---|---|---|
+| Unit | `npx vitest run` | 65 тестов: переходы, валидация, SLA, вложения, архитектурные границы |
+| Integration | `node tests/integration/api.spec.mjs` | 61 API-тест: роли, статусы, SLA, эскалация, вложения, уведомления |
+| SEO | `node tests/integration/seo.spec.mjs` | 34 теста: мета, canonical, OG, sitemap, 404 |
+| E2E | `node scripts/e2e.mjs` | 15 сценариев Playwright: полный цикл, регрессии, эскалация, вложения, keyboard-only |
 
-- **Unit** (`tests/unit/`): матрица переходов статусов и ролей, валидация входных данных, `useSingleFlight` (двойная отправка), `useLatestQuery` (гонка запросов).
-- **Integration** (`tests/integration/api.spec.mjs`): авторизация, видимость по ролям, поиск `?q=`, фильтр статуса, запрет чужих заявок, переходы, коды 400/401/403/404/409, logout.
-- **E2E** (`tests/e2e/workflow.spec.ts`): полный цикл login → создание заявки → назначение исполнителя → смена статуса → комментарий → logout, плюс регрессии на каждый баг из `BUGS.md`. Запускается изолированно: временная embedded-БД (порт 5545) + отдельный dev-сервер (порт 8723), всё гасится после прогона.
+CI — GitHub Actions (`.github/workflows/ci.yml`): unit → build с typeCheck →
+integration → E2E на каждый push в main. Найденные баги и их регрессии — в
+[BUGS.md](BUGS.md).
 
-Найденные и исправленные баги (шаги воспроизведения, root cause, фикс, регрессионные тесты) — в `BUGS.md`.
+## Производительность
 
-## Структура
+Публичные страницы — статика: TTFB 0,8–25 мс (baseline был 12–1300 мс),
+изображения WebP + lazy loading (8,9 МБ → 29 КБ на `/articles`).
+Метрики и методика: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
-Подробное описание слоёв, правил зависимостей и ключевые решения (ADR) — в `docs/ARCHITECTURE.md`.
+## Документация
 
-```
-app/                     # клиент (только app-код)
-├── features/<домен>/composables/  # оркестрация доменов: requests, comments,
-│                                  # users, customers, auth, notifications
-├── composables/         # ядро: useSingleFlight, useLatestQuery, useApiError, useSeo
-├── middleware/auth.global.ts
-├── pages/               # тонкие страницы: useFetch + composable + разметка
-└── stores/auth.ts
-server/                  # сервер (только server-код)
-├── api/                 # тонкие HTTP-адаптеры (без SQL)
-├── services/            # бизнес-логика доменов
-├── auth/session.ts      # сессии, requireUser/requireRole
-└── db/ (pool, schema.sql, helpers)  # доступ к данным
-shared/                  # чистый общий код (без Vue/Nitro)
-├── types/               # доменные типы
-└── utils/               # правила переходов, Zod-схемы, статьи, форматирование
-layers/admin/            # Nuxt Layer: административная часть
-tests/
-├── unit/                # vitest: правила, схемы, composables, архитектурные границы
-├── integration/         # сквозные API-тесты
-└── e2e/                 # Playwright-сценарии
-scripts/ (seed.mjs, dev-db.mjs, e2e.mjs)
-```
+- [docs/DEMO.md](docs/DEMO.md) — демо-сценарий
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — слои, правила, ADR
+- [docs/TRADEOFFS.md](docs/TRADEOFFS.md) — компромиссы и сложные места
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — метрики
+- [AI_USED.md](AI_USED.md) — как в проекте применялся ИИ
+- [BUGS.md](BUGS.md) — найденные баги и регрессионные тесты

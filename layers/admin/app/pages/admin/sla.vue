@@ -65,6 +65,7 @@ async function save(priority: string) {
                 <input
                   v-model.number="drafts[s.priority]"
                   type="number"
+                  :aria-label="`Срок SLA в часах для приоритета ${s.priority}`"
                   min="1"
                   max="720"
                   class="w-24 rounded-lg border border-slate-200 px-2 py-1 text-sm"

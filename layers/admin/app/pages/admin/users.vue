@@ -65,6 +65,7 @@ async function changeRole(user: UserListItem, event: Event) {
               <td class="px-4 py-3">
                 <select
                   :value="user.role"
+                  :aria-label="`Роль пользователя ${user.name}`"
                   class="cursor-pointer rounded-md border border-slate-200 px-2 py-1 text-xs"
                   @change="changeRole(user, $event)"
                 >
