@@ -54,19 +54,47 @@ describe('canTransition — матрица переходов', () => {
 })
 
 describe('allowedTransitions — список для UI', () => {
-  it('operator из new видит in_progress и cancelled', () => {
-    expect(allowedTransitions('new', ctx.operator)).toEqual(['in_progress', 'cancelled'])
+  it('operator из new видит in_progress, cancelled и escalated', () => {
+    expect(allowedTransitions('new', ctx.operator)).toEqual(['in_progress', 'cancelled', 'escalated'])
   })
 
   it('client-автор из new видит только cancelled', () => {
     expect(allowedTransitions('new', ctx.client)).toEqual(['cancelled'])
   })
 
-  it('agent-исполнитель из in_progress видит только review', () => {
-    expect(allowedTransitions('in_progress', ctx.agent)).toEqual(['review'])
+  it('agent-исполнитель из in_progress видит review и escalated', () => {
+    expect(allowedTransitions('in_progress', ctx.agent)).toEqual(['review', 'escalated'])
   })
 
-  it('operator из review видит done, in_progress, cancelled', () => {
-    expect(allowedTransitions('review', ctx.operator)).toEqual(['done', 'in_progress', 'cancelled'])
+  it('operator из review видит done, in_progress, cancelled и escalated', () => {
+    expect(allowedTransitions('review', ctx.operator)).toEqual(['done', 'in_progress', 'cancelled', 'escalated'])
+  })
+})
+
+describe('эскалация (статус escalated)', () => {
+  it('client НЕ может эскалировать заявку', () => {
+    expect(canTransition('new', 'escalated', ctx.client)).toBe(false)
+    expect(canTransition('in_progress', 'escalated', ctx.client)).toBe(false)
+  })
+
+  it('agent может эскалировать только свою заявку (onlyAssignee)', () => {
+    expect(canTransition('in_progress', 'escalated', ctx.agent)).toBe(true)
+    expect(canTransition('in_progress', 'escalated', ctx.otherAgent)).toBe(false)
+  })
+
+  it('agent НЕ может эскалировать новую (неназначенную) заявку', () => {
+    expect(canTransition('new', 'escalated', ctx.agent)).toBe(false)
+  })
+
+  it('operator/admin эскалируют из любого активного статуса', () => {
+    expect(canTransition('new', 'escalated', ctx.operator)).toBe(true)
+    expect(canTransition('in_progress', 'escalated', ctx.operator)).toBe(true)
+    expect(canTransition('review', 'escalated', ctx.operator)).toBe(true)
+  })
+
+  it('из escalated можно вернуть в работу или отменить (только operator/admin)', () => {
+    expect(allowedTransitions('escalated', ctx.operator)).toEqual(['in_progress', 'cancelled'])
+    expect(allowedTransitions('escalated', ctx.agent)).toEqual([])
+    expect(allowedTransitions('escalated', ctx.client)).toEqual([])
   })
 })

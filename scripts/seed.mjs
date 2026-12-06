@@ -67,6 +67,7 @@ async function main() {
       ['WF-1002', 'Добавить роль наблюдателя', 'Нужна роль с доступом только на чтение к отчётам и дашбордам.', 'new', 'medium', client, null, 2, 2],
       ['WF-1003', 'Консультация по тарифам', 'Клиент просит объяснить разницу между тарифами «Стандарт» и «Про».', 'done', 'low', admin, agent, 3, 3],
       ['WF-1004', 'Доступ к тестовому стенду', 'Выдать доступ новому сотруднику QA на стенд staging-2.', 'review', 'medium', operator, agent, 1, 4],
+      ['WF-1005', 'Падение оплаты в проде', 'Платежи клиентов не проходят с 500-й ошибкой платёжного шлюза. Затронуты все новые заказы.', 'escalated', 'critical', client, agent, 2, 1],
     ]
     for (const [code, title, description, status, priority, author, assignee, customer, category] of reqs) {
       await pool.query(
@@ -75,6 +76,13 @@ async function main() {
         [code, title, description, status, priority, author, assignee, customer, category],
       )
     }
+
+    // причина эскалации для демо-заявки
+    await pool.query(
+      `UPDATE requests SET escalation_reason = $1, escalated_at = now()
+       WHERE code = 'WF-1005' AND status = 'escalated' AND escalation_reason IS NULL`,
+      ['Массовые отказы платежей: нужен разработчик платёжного шлюза и менеджер продукта'],
+    )
 
     const r1 = (await pool.query("SELECT id FROM requests WHERE code='WF-1001'")).rows[0].id
     await pool.query(

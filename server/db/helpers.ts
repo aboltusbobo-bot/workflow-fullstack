@@ -4,7 +4,7 @@
 import type { H3Event } from 'h3'
 import { createError, readBody } from 'h3'
 import { z } from 'zod'
-import type { CommentItem, RequestItem, SessionUser } from '#shared/types'
+import type { AttachmentItem, CommentItem, NotificationItem, RequestItem, SessionUser } from '#shared/types'
 
 /** Парсинг и валидация тела запроса по Zod-схеме; при ошибке — 400 с деталями */
 export async function parseBody<T>(event: H3Event, schema: z.ZodType<T>): Promise<T> {
@@ -42,6 +42,9 @@ interface RequestRow {
   category_name: string
   created_at: Date
   updated_at: Date
+  escalation_reason: string | null
+  escalated_at: Date | null
+  sla_due_at: Date | null
 }
 
 export function rowToRequest(row: RequestRow): RequestItem {
@@ -62,17 +65,22 @@ export function rowToRequest(row: RequestRow): RequestItem {
     categoryName: row.category_name,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
+    escalationReason: row.escalation_reason,
+    escalatedAt: row.escalated_at?.toISOString() ?? null,
+    slaDueAt: row.sla_due_at?.toISOString() ?? null,
   }
 }
 
 export const REQUEST_SELECT = `
   SELECT r.*, a.name AS author_name, u.name AS assignee_name,
-         cu.name AS customer_name, ca.name AS category_name
+         cu.name AS customer_name, ca.name AS category_name,
+         (r.created_at + make_interval(hours => s.hours)) AS sla_due_at
   FROM requests r
   JOIN users a ON a.id = r.author_id
   LEFT JOIN users u ON u.id = r.assignee_id
   JOIN customers cu ON cu.id = r.customer_id
   JOIN categories ca ON ca.id = r.category_id
+  LEFT JOIN sla_settings s ON s.priority = r.priority
 `
 
 /** WHERE-условие видимости заявок по роли: приватные данные не отдаются неавторизованным */
@@ -96,6 +104,48 @@ export function rowToComment(row: {
     authorId: row.author_id,
     authorName: row.author_name,
     text: row.text,
+    createdAt: row.created_at.toISOString(),
+  }
+}
+
+
+export function rowToNotification(row: {
+  id: number
+  user_id: number
+  request_id: number | null
+  type: NotificationItem['type']
+  text: string
+  read_at: Date | null
+  created_at: Date
+}): NotificationItem {
+  return {
+    id: row.id,
+    type: row.type,
+    text: row.text,
+    requestId: row.request_id,
+    readAt: row.read_at?.toISOString() ?? null,
+    createdAt: row.created_at.toISOString(),
+  }
+}
+
+export function rowToAttachment(row: {
+  id: number
+  request_id: number
+  uploader_id: number
+  uploader_name?: string
+  filename: string
+  mime: string
+  size: number
+  created_at: Date
+}): AttachmentItem {
+  return {
+    id: row.id,
+    requestId: row.request_id,
+    uploaderId: row.uploader_id,
+    uploaderName: row.uploader_name,
+    filename: row.filename,
+    mime: row.mime,
+    size: row.size,
     createdAt: row.created_at.toISOString(),
   }
 }

@@ -1,6 +1,6 @@
 // Типы домена заявок и комментариев — используются и в app/, и в server/
 
-export type RequestStatus = 'new' | 'in_progress' | 'review' | 'done' | 'cancelled'
+export type RequestStatus = 'new' | 'in_progress' | 'review' | 'done' | 'cancelled' | 'escalated'
 
 export type RequestPriority = 'low' | 'medium' | 'high' | 'critical'
 
@@ -21,6 +21,11 @@ export interface RequestItem {
   categoryName?: string
   createdAt: string
   updatedAt: string
+  /** Причина эскалации (обязательна в статусе escalated) */
+  escalationReason?: string | null
+  escalatedAt?: string | null
+  /** Дедлайн SLA: createdAt + часы SLA для приоритета (null, если SLA не задан) */
+  slaDueAt?: string | null
 }
 
 export interface CommentItem {

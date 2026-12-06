@@ -8,6 +8,7 @@ import { createError } from 'h3'
 import { pool } from '../db/pool'
 import { REQUEST_SELECT, rowToRequest, visibilityWhere } from '../db/helpers'
 import { requireUser } from '../auth/session'
+import { notifyMany } from './notifications'
 import type { RequestItem, SessionUser } from '#shared/types'
 import { canTransition } from '#shared/utils/transitions'
 import type { createRequestSchema, updateRequestSchema } from '#shared/utils/validation'
@@ -136,9 +137,33 @@ export async function updateRequest(user: SessionUser, request: RequestItem, inp
   if (input.priority !== undefined) add('priority', input.priority)
   if (input.status !== undefined) add('status', input.status)
   if (input.assigneeId !== undefined) add('assignee_id', input.assigneeId)
+  // эскалация: фиксируем обязательную причину (наличие гарантирует схема) и время
+  if (input.status === 'escalated' && input.escalationReason) {
+    add('escalation_reason', input.escalationReason)
+    sets.push('escalated_at = now()')
+  }
 
   params.push(request.id)
   await pool.query(`UPDATE requests SET ${sets.join(', ')} WHERE id = $${params.length}`, params as never[])
+
+  // --- уведомления о событиях (после успешного изменения) ---
+  if (input.assigneeId !== undefined && input.assigneeId !== null && input.assigneeId !== request.assigneeId) {
+    await notifyMany([input.assigneeId], {
+      requestId: request.id,
+      type: 'assigned',
+      text: `Вам назначена заявка ${request.code} «${request.title}»`,
+    })
+  }
+  if (input.status === 'escalated') {
+    await notifyMany(
+      [request.authorId, request.assigneeId].filter((id): id is number => id !== null && id !== user.id),
+      {
+        requestId: request.id,
+        type: 'escalated',
+        text: `Заявка ${request.code} эскалирована: ${input.escalationReason}`,
+      },
+    )
+  }
 
   const updated = await pool.query(`${REQUEST_SELECT} WHERE r.id = $1`, [request.id])
   return rowToRequest(updated.rows[0])

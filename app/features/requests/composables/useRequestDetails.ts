@@ -3,6 +3,7 @@
 
 import type { RequestItem, RequestStatus } from '#shared/types'
 import { allowedTransitions, STATUS_LABELS } from '#shared/utils/transitions'
+import { SLA_APPROACH_THRESHOLD } from '#shared/utils/sla'
 
 interface RequestDetailsSource {
   id: number
@@ -45,6 +46,40 @@ export function useRequestDetails({ id, request, refresh }: RequestDetailsSource
     }
   }
 
+  // --- эскалация: требует обязательную причину (модалка на странице) ---
+  const escalateOpen = ref(false)
+  const escalateReason = ref('')
+
+  function onStatusClick(status: RequestStatus) {
+    if (status === 'escalated') {
+      escalateReason.value = ''
+      escalateOpen.value = true
+    } else {
+      changeStatus(status)
+    }
+  }
+
+  async function submitEscalate() {
+    if (await patch({ status: 'escalated', escalationReason: escalateReason.value.trim() })) {
+      escalateOpen.value = false
+      notify.showInfo('Заявка эскалирована')
+    }
+  }
+
+  // --- SLA: состояние дедлайна для бейджа ---
+  const sla = computed<{ state: 'ok' | 'approaching' | 'breached'; label: string } | null>(() => {
+    const r = request.value
+    if (!r?.slaDueAt || r.status === 'done' || r.status === 'cancelled') return null
+    const created = new Date(r.createdAt).getTime()
+    const due = new Date(r.slaDueAt).getTime()
+    const t = Date.now()
+    if (t >= due) return { state: 'breached', label: 'SLA просрочен' }
+    if (t - created >= (due - created) * SLA_APPROACH_THRESHOLD) {
+      return { state: 'approaching', label: 'SLA на исходе' }
+    }
+    return { state: 'ok', label: 'SLA в норме' }
+  })
+
   async function changePriority(event: Event) {
     await patch({ priority: (event.target as HTMLSelectElement).value })
   }
@@ -65,6 +100,11 @@ export function useRequestDetails({ id, request, refresh }: RequestDetailsSource
   return {
     nextStatuses,
     changeStatus,
+    onStatusClick,
+    escalateOpen,
+    escalateReason,
+    submitEscalate,
+    sla,
     changePriority,
     canAssign,
     staff: users.staff,

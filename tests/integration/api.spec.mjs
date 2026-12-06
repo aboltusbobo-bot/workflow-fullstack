@@ -135,6 +135,97 @@ check('logout → 200', r.status === 200)
 r = await call('admin', 'GET', '/api/auth/session')
 check('после logout сессия пуста', r.data.user === null)
 
+
+// ===== Задание 8: SLA, эскалация, вложения, уведомления, аналитика =====
+
+// админ был разлогинен в проверке logout — входим снова
+r = await call('admin', 'POST', '/api/auth/login', { email: 'admin@wf.local', password: 'admin123' })
+check('повторный login админа → 200', r.status === 200, `got ${r.status}`)
+
+// --- SLA настройки (только admin) ---
+r = await call('client', 'GET', '/api/admin/sla')
+check('SLA: клиенту запрещено → 403', r.status === 403, `got ${r.status}`)
+r = await call('operator', 'GET', '/api/admin/sla')
+check('SLA: оператору запрещено → 403', r.status === 403, `got ${r.status}`)
+r = await call('admin', 'GET', '/api/admin/sla')
+check('SLA: админ видит 4 приоритета', r.status === 200 && r.data.settings.length === 4, `got ${r.status}`)
+const highBefore = r.data.settings.find((s) => s.priority === 'high').hours
+r = await call('admin', 'PATCH', '/api/admin/sla', { priority: 'high', hours: 12 })
+check('SLA: админ меняет high → 12ч', r.status === 200 && r.data.setting.hours === 12, `got ${r.status}`)
+r = await call('admin', 'PATCH', '/api/admin/sla', { priority: 'high', hours: 0 })
+check('SLA: нулевые часы → 400', r.status === 400, `got ${r.status}`)
+await call('admin', 'PATCH', '/api/admin/sla', { priority: 'high', hours: highBefore })
+
+// --- эскалация ---
+r = await call('operator', 'PATCH', `/api/requests/${newReqId}`, { status: 'escalated' })
+check('эскалация без причины → 400', r.status === 400, `got ${r.status}`)
+r = await call('client', 'PATCH', `/api/requests/${newReqId}`, { status: 'escalated', escalationReason: 'Срочно, горим' })
+check('клиент не может эскалировать → 409', r.status === 409, `got ${r.status}`)
+r = await call('operator', 'PATCH', `/api/requests/${newReqId}`, { status: 'escalated', escalationReason: 'Массовая проблема у нескольких клиентов' })
+check('оператор эскалирует с причиной → 200', r.status === 200 && r.data.request.status === 'escalated', `got ${r.status}`)
+check('причина эскалации сохранилась', (r.data.request.escalationReason ?? '').includes('Массовая'))
+r = await call('agent', 'PATCH', `/api/requests/${newReqId}`, { status: 'cancelled' })
+check('агент не может трогать эскалированную → 403/404/409', [403, 404, 409].includes(r.status), `got ${r.status}`)
+r = await call('operator', 'PATCH', `/api/requests/${newReqId}`, { status: 'in_progress' })
+check('возврат эскалированной в работу → 200', r.status === 200 && r.data.request.status === 'in_progress', `got ${r.status}`)
+
+// --- уведомления ---
+const agentUser = users.find((u) => u.email === 'agent@wf.local')
+r = await call('operator', 'PATCH', `/api/requests/${newReqId}`, { assigneeId: agentUser.id })
+check('назначение агента → 200', r.status === 200, `got ${r.status}`)
+r = await call('agent', 'GET', '/api/notifications')
+check('агент получил уведомление о назначении', r.status === 200 && r.data.notifications.some((n) => n.type === 'assigned'))
+r = await call('operator', 'PATCH', `/api/requests/${newReqId}`, { status: 'escalated', escalationReason: 'Повторная эскалация для проверки уведомлений' })
+check('повторная эскалация → 200', r.status === 200, `got ${r.status}`)
+r = await call('agent', 'GET', '/api/notifications')
+check('исполнитель получил уведомление об эскалации', r.data.notifications.some((n) => n.type === 'escalated'))
+r = await call('client', 'GET', '/api/notifications')
+check('автор получил уведомление об эскалации', r.data.notifications.some((n) => n.type === 'escalated'))
+check('непрочитанные > 0', r.data.unread > 0, `got ${r.data.unread}`)
+await call('client', 'POST', '/api/notifications/read', {})
+r = await call('client', 'GET', '/api/notifications')
+check('после отметки непрочитанных 0', r.data.unread === 0, `got ${r.data.unread}`)
+await call('operator', 'PATCH', `/api/requests/${newReqId}`, { status: 'in_progress' })
+
+// --- вложения ---
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+async function upload(role, reqId, filename, mime, data) {
+  const boundary = '----wftest' + Date.now() + Math.random().toString(16).slice(2)
+  const head = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`)
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`)
+  const headers = { 'Content-Type': `multipart/form-data; boundary=${boundary}` }
+  if (jars[role]) headers['Cookie'] = jars[role]
+  const res = await fetch(`${BASE}/api/requests/${reqId}/attachments`, { method: 'POST', headers, body: Buffer.concat([head, data, tail]) })
+  let d = null
+  try { d = await res.json() } catch { /* не-json */ }
+  return { status: res.status, data: d }
+}
+r = await upload('operator', newReqId, 'screen.png', 'image/png', png)
+check('вложение png → 201', r.status === 201 && r.data.attachment.filename === 'screen.png', `got ${r.status} ${r.data?.statusMessage ?? ''}`)
+const attId = r.data?.attachment?.id
+r = await upload('operator', newReqId, 'virus.exe', 'application/x-msdownload', Buffer.from('MZ'))
+check('вложение недопустимого типа → 400', r.status === 400, `got ${r.status}`)
+r = await upload('operator', newReqId, 'big.png', 'image/png', Buffer.alloc(5 * 1024 * 1024 + 1, 1))
+check('вложение больше 5 МБ → 413', r.status === 413, `got ${r.status}`)
+r = await call('client', 'GET', `/api/requests/${newReqId}/attachments`)
+check('автор видит список вложений (1 шт.)', r.status === 200 && r.data.attachments.length === 1, `got ${r.status}`)
+{
+  const res = await fetch(`${BASE}/api/attachments/${attId}`, { headers: { Cookie: jars['client'] } })
+  const buf = await res.arrayBuffer()
+  check('скачивание вложения → 200, содержимое совпадает', res.status === 200 && buf.byteLength === png.length, `got ${res.status}, ${buf.byteLength}b`)
+}
+
+// --- административная аналитика ---
+r = await call('operator', 'GET', '/api/admin/analytics')
+check('аналитика оператору → 403', r.status === 403, `got ${r.status}`)
+r = await call('client', 'GET', '/api/admin/analytics')
+check('аналитика клиенту → 403', r.status === 403, `got ${r.status}`)
+r = await call('admin', 'GET', '/api/admin/analytics')
+check('аналитика админу → 200', r.status === 200, `got ${r.status}`)
+check('аналитика: 6 статусов в byStatus', r.data.analytics.byStatus.length === 6, `got ${r.data.analytics.byStatus.length}`)
+check('аналитика: SLA-сводка согласована', r.data.analytics.sla.open === r.data.analytics.sla.ok + r.data.analytics.sla.approaching + r.data.analytics.sla.breached)
+check('аналитика: загрузка исполнителей — массив', Array.isArray(r.data.analytics.workload))
+
 console.log(results.join('\n'))
 const failed = results.filter((l) => l.startsWith('FAIL'))
 console.log(failed.length ? `\nЕСТЬ ПРОВАЛЫ (${failed.length})` : '\nВСЕ ТЕСТЫ ПРОШЛИ')

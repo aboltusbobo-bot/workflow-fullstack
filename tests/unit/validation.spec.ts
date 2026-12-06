@@ -5,6 +5,7 @@ import {
   createRequestSchema,
   loginSchema,
   updateRequestSchema,
+  updateSlaSchema,
   updateUserSchema,
 } from '../../shared/utils/validation'
 
@@ -88,5 +89,41 @@ describe('updateUserSchema', () => {
 
   it('отклоняет пустой объект', () => {
     expect(updateUserSchema.safeParse({}).success).toBe(false)
+  })
+})
+
+describe('updateRequestSchema — эскалация', () => {
+  it('требует причину при переводе в escalated', () => {
+    const r = updateRequestSchema.safeParse({ status: 'escalated' })
+    expect(r.success).toBe(false)
+  })
+
+  it('принимает эскалацию с причиной', () => {
+    const r = updateRequestSchema.safeParse({ status: 'escalated', escalationReason: 'Массовый инцидент' })
+    expect(r.success).toBe(true)
+  })
+
+  it('отклоняет слишком короткую причину', () => {
+    const r = updateRequestSchema.safeParse({ status: 'escalated', escalationReason: 'abc' })
+    expect(r.success).toBe(false)
+  })
+
+  it('обычный перевод статуса без причины — ок', () => {
+    expect(updateRequestSchema.safeParse({ status: 'in_progress' }).success).toBe(true)
+  })
+})
+
+describe('updateSlaSchema', () => {
+  it('принимает корректные часы', () => {
+    expect(updateSlaSchema.safeParse({ priority: 'high', hours: 8 }).success).toBe(true)
+  })
+
+  it('отклоняет ноль и отрицательные значения', () => {
+    expect(updateSlaSchema.safeParse({ priority: 'high', hours: 0 }).success).toBe(false)
+    expect(updateSlaSchema.safeParse({ priority: 'high', hours: -5 }).success).toBe(false)
+  })
+
+  it('отклоняет неизвестный приоритет', () => {
+    expect(updateSlaSchema.safeParse({ priority: 'urgent', hours: 8 }).success).toBe(false)
   })
 })

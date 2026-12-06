@@ -15,6 +15,7 @@ export default defineNuxtConfig({
       'features/customers/composables',
       'features/auth/composables',
       'features/notifications/composables',
+      'features/attachments/composables',
     ],
   },
   css: ['~/assets/css/main.css'],

@@ -18,6 +18,7 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
   review: 'На проверке',
   done: 'Выполнена',
   cancelled: 'Отменена',
+  escalated: 'Эскалирована',
 }
 
 export const PRIORITY_LABELS = {
@@ -42,13 +43,22 @@ export const TRANSITIONS: Record<RequestStatus, TransitionRule[]> = {
   new: [
     { to: 'in_progress', roles: ['operator', 'admin'] },
     { to: 'cancelled', roles: ['client', 'operator', 'admin'], onlyAuthor: true },
+    // эскалация требует обязательной причины — проверяется схемой и сервисом
+    { to: 'escalated', roles: ['operator', 'admin'] },
   ],
   in_progress: [
     { to: 'review', roles: ['agent', 'operator', 'admin'], onlyAssignee: true },
     { to: 'cancelled', roles: ['operator', 'admin'] },
+    { to: 'escalated', roles: ['agent', 'operator', 'admin'], onlyAssignee: true },
   ],
   review: [
     { to: 'done', roles: ['operator', 'admin'] },
+    { to: 'in_progress', roles: ['operator', 'admin'] },
+    { to: 'cancelled', roles: ['operator', 'admin'] },
+    { to: 'escalated', roles: ['operator', 'admin'] },
+  ],
+  escalated: [
+    // эскалированную заявку возвращает в работу или закрывает только оператор/админ
     { to: 'in_progress', roles: ['operator', 'admin'] },
     { to: 'cancelled', roles: ['operator', 'admin'] },
   ],

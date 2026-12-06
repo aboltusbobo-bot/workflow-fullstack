@@ -9,4 +9,5 @@ export const STATUS_BADGE_CLASSES: Record<RequestStatus, string> = {
   review: 'bg-violet-100 text-violet-800',
   done: 'bg-emerald-100 text-emerald-800',
   cancelled: 'bg-slate-200 text-slate-600',
+  escalated: 'bg-red-100 text-red-800',
 }
