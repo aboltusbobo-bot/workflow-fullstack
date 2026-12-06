@@ -1,40 +1,32 @@
 <script setup lang="ts">
 import type { Role, UserListItem } from '#shared/types'
-import { ROLE_LABELS, ROLES } from '#shared/transitions'
+import { ROLE_LABELS, ROLES } from '#shared/utils/transitions'
 
-const auth = useAuthStore()
-const error = ref('')
-const info = ref('')
+const { user: currentUser, isAdmin } = useAuth()
+const notify = useNotify()
+const { error, info } = notify
+const usersApi = useUsers()
 
-const { data, refresh } = await useFetch<{ users: UserListItem[] }>('/api/users', {
-  // список полный только для admin/operator; страница админская
-})
+const { data, refresh } = await useFetch<{ users: UserListItem[] }>('/api/users')
 const users = computed(() => data.value?.users ?? [])
-
-function showError(err: unknown) {
-  const e = err as { data?: { statusMessage?: string } }
-  error.value = e?.data?.statusMessage ?? 'Операция не выполнена'
-  setTimeout(() => (error.value = ''), 5000)
-}
 
 async function toggleActive(user: UserListItem) {
   try {
-    await $fetch(`/api/users/${user.id}`, { method: 'PATCH', body: { active: !user.active } })
-    info.value = user.active ? `Пользователь ${user.name} деактивирован` : `Пользователь ${user.name} активирован`
-    setTimeout(() => (info.value = ''), 3000)
+    await usersApi.updateUser(user.id, { active: !user.active })
+    notify.showInfo(user.active ? `Пользователь ${user.name} деактивирован` : `Пользователь ${user.name} активирован`)
     await refresh()
   } catch (err) {
-    showError(err)
+    await notify.showError(err)
   }
 }
 
 async function changeRole(user: UserListItem, event: Event) {
   const role = (event.target as HTMLSelectElement).value as Role
   try {
-    await $fetch(`/api/users/${user.id}`, { method: 'PATCH', body: { role } })
+    await usersApi.updateUser(user.id, { role })
     await refresh()
   } catch (err) {
-    showError(err)
+    await notify.showError(err)
     await refresh()
   }
 }
@@ -42,7 +34,7 @@ async function changeRole(user: UserListItem, event: Event) {
 
 <template>
   <section>
-    <div v-if="auth.user?.role !== 'admin'" class="mt-16 text-center text-slate-500">
+    <div v-if="!isAdmin" class="mt-16 text-center text-slate-500">
       Страница доступна только администратору
     </div>
 
@@ -94,7 +86,7 @@ async function changeRole(user: UserListItem, event: Event) {
                   :class="user.active
                     ? 'border-red-200 text-red-700 hover:bg-red-50'
                     : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'"
-                  :disabled="user.id === auth.user?.id"
+                  :disabled="user.id === currentUser?.id"
                   @click="toggleActive(user)"
                 >
                   {{ user.active ? 'Деактивировать' : 'Активировать' }}

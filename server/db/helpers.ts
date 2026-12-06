@@ -1,10 +1,9 @@
-// Мапперы строк PostgreSQL в общие типы и видимость заявок по ролям (server-only)
+// Слой доступа к данным (server-only): SQL-фрагменты и мапперы строк PostgreSQL
+// в общие типы. Бизнес-правила здесь не живут — они в server/services/.
 
 import type { H3Event } from 'h3'
 import { createError, readBody } from 'h3'
 import { z } from 'zod'
-import { pool } from '../db/pool'
-import { requireUser } from '../auth/session'
 import type { CommentItem, RequestItem, SessionUser } from '#shared/types'
 
 /** Парсинг и валидация тела запроса по Zod-схеме; при ошибке — 400 с деталями */
@@ -81,24 +80,6 @@ export function visibilityWhere(user: SessionUser): { clause: string; params: un
   if (user.role === 'admin' || user.role === 'operator') return { clause: 'TRUE', params: [] }
   if (user.role === 'agent') return { clause: 'r.assignee_id = $1', params: [user.id] }
   return { clause: 'r.author_id = $1', params: [user.id] }
-}
-
-/**
- * Загрузить заявку и проверить, что текущий пользователь имеет к ней доступ.
- * Чужая заявка возвращает 404 (не раскрываем факт существования).
- */
-export async function getVisibleRequest(event: H3Event, id: number) {
-  const user = await requireUser(event)
-  const { rows } = await pool.query<RequestRow>(`${REQUEST_SELECT} WHERE r.id = $1`, [id])
-  const row = rows[0]
-  if (!row) throw createError({ statusCode: 404, statusMessage: 'Заявка не найдена' })
-  const visible =
-    user.role === 'admin' ||
-    user.role === 'operator' ||
-    row.author_id === user.id ||
-    row.assignee_id === user.id
-  if (!visible) throw createError({ statusCode: 404, statusMessage: 'Заявка не найдена' })
-  return { user, request: rowToRequest(row) }
 }
 
 export function rowToComment(row: {

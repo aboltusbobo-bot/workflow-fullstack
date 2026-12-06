@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { CommentItem, RequestItem, RequestStatus, UserListItem } from '#shared/types'
-import { allowedTransitions, PRIORITY_LABELS, STATUS_LABELS } from '#shared/transitions'
+import type { CommentItem, RequestItem } from '#shared/types'
+import { PRIORITY_LABELS, STATUS_LABELS } from '#shared/utils/transitions'
+import { formatDateUtc } from '#shared/utils/format'
 
 const route = useRoute()
-const auth = useAuthStore()
 const id = Number(route.params.id)
 
+// Страница владеет только загрузкой данных; действия — в доменных composables
 const { data, refresh, error: fetchError } = await useFetch<{ request: RequestItem }>(`/api/requests/${id}`)
 
 // заявки нет или нет доступа → настоящий HTTP 404 со страницей ошибки
@@ -16,117 +17,13 @@ if (fetchError.value?.statusCode === 404) {
 const request = computed(() => data.value?.request ?? null)
 
 const commentsData = await useFetch<{ comments: CommentItem[] }>(`/api/requests/${id}/comments`)
-const comments = computed(() => commentsData.data.value?.comments ?? [])
 
-const error = ref('')
-const info = ref('')
-const apiError = useApiError()
+const {
+  nextStatuses, changeStatus, changePriority, canAssign, staff, changeAssignee, notify,
+} = useRequestDetails({ id, request, refresh })
+const { error, info } = notify
 
-async function showError(err: unknown) {
-  // 401 обрабатывается внутри (разлогин + редирект); остальное показываем на странице
-  error.value = await apiError.handle(err)
-}
-
-// --- переходы статусов: кнопки строятся из shared-правил, сервер их же проверяет ---
-const nextStatuses = computed<RequestStatus[]>(() => {
-  const r = request.value
-  if (!r || !auth.user) return []
-  return allowedTransitions(r.status, {
-    role: auth.user.role,
-    userId: auth.user.id,
-    assigneeId: r.assigneeId,
-    authorId: r.authorId,
-  })
-})
-
-async function changeStatus(status: RequestStatus) {
-  try {
-    await $fetch(`/api/requests/${id}`, { method: 'PATCH', body: { status } })
-    info.value = `Статус изменён на «${STATUS_LABELS[status]}»`
-    setTimeout(() => (info.value = ''), 3000)
-    await refresh()
-  } catch (err) {
-    showError(err)
-  }
-}
-
-// --- приоритет ---
-async function changePriority(event: Event) {
-  try {
-    await $fetch(`/api/requests/${id}`, {
-      method: 'PATCH',
-      body: { priority: (event.target as HTMLSelectElement).value },
-    })
-    await refresh()
-  } catch (err) {
-    showError(err)
-    await refresh()
-  }
-}
-
-// --- исполнитель (operator/admin) ---
-const staff = ref<UserListItem[]>([])
-const canAssign = computed(() => auth.user?.role === 'operator' || auth.user?.role === 'admin')
-
-// список сотрудников грузим только на клиенте — иначе при SSR нет cookie сессии
-onMounted(async () => {
-  if (!canAssign.value || staff.value.length) return
-  try {
-    const res = await $fetch<{ users: UserListItem[] }>('/api/users')
-    staff.value = res.users
-  } catch {
-    // список недоступен — селект просто не появится
-  }
-})
-
-async function changeAssignee(event: Event) {
-  const raw = (event.target as HTMLSelectElement).value
-  try {
-    await $fetch(`/api/requests/${id}`, {
-      method: 'PATCH',
-      body: { assigneeId: raw ? Number(raw) : null },
-    })
-    await refresh()
-  } catch (err) {
-    showError(err)
-    await refresh()
-  }
-}
-
-// --- комментарии ---
-// useSingleFlight не даёт отправить комментарий дважды (двойной клик, Enter во время отправки)
-const commentText = ref('')
-const commentFlight = useSingleFlight(async (text: string) => {
-  await $fetch(`/api/requests/${id}/comments`, { method: 'POST', body: { text } })
-  commentText.value = ''
-  await commentsData.refresh()
-})
-const sending = commentFlight.pending
-
-async function submitComment() {
-  const text = commentText.value.trim()
-  if (!text) return
-  try {
-    await commentFlight.run(text)
-  } catch (err) {
-    await showError(err)
-  }
-}
-
-// Даты форматируем в UTC: сервер и клиент могут быть в разных часовых поясах,
-// локальное форматирование давало hydration mismatch (fix: единый UTC на обеих сторонах)
-function formatDate(iso: string) {
-  const d = new Date(iso)
-  return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
-}
-
-const statusClasses: Record<string, string> = {
-  new: 'bg-sky-100 text-sky-800',
-  in_progress: 'bg-amber-100 text-amber-800',
-  review: 'bg-violet-100 text-violet-800',
-  done: 'bg-emerald-100 text-emerald-800',
-  cancelled: 'bg-slate-200 text-slate-600',
-}
+const { comments, commentText, sending, submitComment } = useComments({ id, commentsData, notify })
 </script>
 
 <template>
@@ -141,7 +38,7 @@ const statusClasses: Record<string, string> = {
       <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-sm font-semibold text-slate-400">{{ request.code }}</span>
-          <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="statusClasses[request.status]">
+          <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="STATUS_BADGE_CLASSES[request.status]">
             {{ STATUS_LABELS[request.status] }}
           </span>
         </div>
@@ -150,8 +47,8 @@ const statusClasses: Record<string, string> = {
         <div class="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-400">
           <span>Автор: {{ request.authorName }}</span>
           <span>Заказчик: {{ request.customerName }} · {{ request.categoryName }}</span>
-          <span>Создана: {{ formatDate(request.createdAt) }}</span>
-          <span>Обновлена: {{ formatDate(request.updatedAt) }}</span>
+          <span>Создана: {{ formatDateUtc(request.createdAt) }}</span>
+          <span>Обновлена: {{ formatDateUtc(request.updatedAt) }}</span>
         </div>
 
         <div class="mt-6 border-t border-slate-100 pt-4">
@@ -160,7 +57,7 @@ const statusClasses: Record<string, string> = {
             <li v-for="comment in comments" :key="comment.id">
               <p class="text-sm">
                 <span class="font-medium">{{ comment.authorName }}</span>
-                <span class="ml-2 text-xs text-slate-400">{{ formatDate(comment.createdAt) }}</span>
+                <span class="ml-2 text-xs text-slate-400">{{ formatDateUtc(comment.createdAt) }}</span>
               </p>
               <p class="mt-0.5 text-sm text-slate-600">{{ comment.text }}</p>
             </li>

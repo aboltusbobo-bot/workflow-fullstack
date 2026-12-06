@@ -1,7 +1,7 @@
 // Unit-тесты бизнес-правил переходов статусов (shared/transitions.ts)
 import { describe, expect, it } from 'vitest'
-import { allowedTransitions, canTransition, TRANSITIONS } from '../../shared/transitions'
-import type { RequestStatus } from '../../shared/types'
+import { allowedTransitions, canTransition, TRANSITIONS } from '../../shared/utils/transitions'
+import type { RequestStatus } from '../../shared/types/index'
 
 const ctx = {
   client: { role: 'client' as const, userId: 10, assigneeId: null, authorId: 10 },

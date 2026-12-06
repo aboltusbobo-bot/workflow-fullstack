@@ -22,7 +22,7 @@
 | Назначать исполнителя | — | — | ✅ | ✅ |
 | Управление пользователями | — | — | — | ✅ |
 
-Сервер проверяет права **на каждой** защищённой операции — сокрытие кнопок в UI лишь отражение серверных правил (`shared/transitions.ts`).
+Сервер проверяет права **на каждой** защищённой операции — сокрытие кнопок в UI лишь отражение серверных правил (`shared/utils/transitions.ts`).
 
 ### Правила переходов статусов
 
@@ -135,19 +135,27 @@ npm run build              # продакшн-сборка (включает typ
 
 ## Структура
 
+Подробное описание слоёв, правил зависимостей и ключевые решения (ADR) — в `docs/ARCHITECTURE.md`.
+
 ```
 app/                     # клиент (только app-код)
-├── composables/         # useSingleFlight, useLatestQuery, useApiError
+├── features/<домен>/composables/  # оркестрация доменов: requests, comments,
+│                                  # users, customers, auth, notifications
+├── composables/         # ядро: useSingleFlight, useLatestQuery, useApiError, useSeo
 ├── middleware/auth.global.ts
-├── pages/ (login, index, requests/[id], admin/users)
+├── pages/               # тонкие страницы: useFetch + composable + разметка
 └── stores/auth.ts
 server/                  # сервер (только server-код)
-├── api/ (auth, requests, users, customers, categories)
+├── api/                 # тонкие HTTP-адаптеры (без SQL)
+├── services/            # бизнес-логика доменов
 ├── auth/session.ts      # сессии, requireUser/requireRole
-└── db/ (pool, schema.sql, helpers)
-shared/                  # общее: типы, константы, правила переходов, Zod-схемы
+└── db/ (pool, schema.sql, helpers)  # доступ к данным
+shared/                  # чистый общий код (без Vue/Nitro)
+├── types/               # доменные типы
+└── utils/               # правила переходов, Zod-схемы, статьи, форматирование
+layers/admin/            # Nuxt Layer: административная часть
 tests/
-├── unit/                # vitest: правила, схемы, composables
+├── unit/                # vitest: правила, схемы, composables, архитектурные границы
 ├── integration/         # сквозные API-тесты
 └── e2e/                 # Playwright-сценарии
 scripts/ (seed.mjs, dev-db.mjs, e2e.mjs)

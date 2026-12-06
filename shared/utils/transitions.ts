@@ -1,7 +1,7 @@
 // Общие константы и бизнес-правила переходов статусов.
 // Используется сервером для проверки прав и клиентом для отображения доступных действий.
 
-import type { RequestStatus, Role } from './types'
+import type { RequestStatus, Role } from '../types'
 
 export const ROLES: Role[] = ['client', 'operator', 'agent', 'admin']
 

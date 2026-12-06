@@ -1,9 +1,22 @@
 import tailwindcss from '@tailwindcss/vite'
-import { ARTICLES } from './shared/articles'
+import { ARTICLES } from './shared/utils/articles'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: ['@pinia/nuxt'],
+  // Административная часть вынесена в Nuxt Layer (см. docs/ARCHITECTURE.md, ADR-3)
+  extends: ['./layers/admin'],
+  // Composables доменов (app/features/<домен>/composables) — автоимпорт
+  imports: {
+    dirs: [
+      'features/requests/composables',
+      'features/comments/composables',
+      'features/users/composables',
+      'features/customers/composables',
+      'features/auth/composables',
+      'features/notifications/composables',
+    ],
+  },
   css: ['~/assets/css/main.css'],
   devtools: { enabled: false },
   vite: {

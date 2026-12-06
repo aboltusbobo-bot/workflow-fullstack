@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Список статей базы знаний. Контент из shared/articles.ts — рендерится на сервере.
-import { ARTICLES } from '#shared/articles'
+import { ARTICLES } from '#shared/utils/articles'
 
 definePageMeta({ layout: 'public', public: true })
 

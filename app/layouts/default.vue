@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Приватный layout: шапка с пользователем и навигацией кабинета
-import { ROLE_LABELS } from '#shared/transitions'
+import { ROLE_LABELS } from '#shared/utils/transitions'
 
 const auth = useAuthStore()
 

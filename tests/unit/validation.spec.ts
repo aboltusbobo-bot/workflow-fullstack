@@ -6,7 +6,7 @@ import {
   loginSchema,
   updateRequestSchema,
   updateUserSchema,
-} from '../../shared/validation'
+} from '../../shared/utils/validation'
 
 describe('loginSchema', () => {
   it('принимает валидный email и пароль, нормализует email', () => {

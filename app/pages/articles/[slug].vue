@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Статья базы знаний. Несуществующий slug → настоящий HTTP 404 (fatal error).
-import { findArticle } from '#shared/articles'
+import { findArticle } from '#shared/utils/articles'
 
 definePageMeta({ layout: 'public', public: true })
 
